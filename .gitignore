@@ -1,0 +1,39 @@
+# Environments
+.env
+.venv/
+venv/
+env/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Tooling caches
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# IDE
+.vscode/
+.idea/
+
+# Secrets / local config
+targets.yaml
+*.pem
+*.key
+
+# Data / runtime artifacts
+*.sqlite3
+audit_data/
+reports/out/
+
+# OS
+.DS_Store
+Thumbs.db

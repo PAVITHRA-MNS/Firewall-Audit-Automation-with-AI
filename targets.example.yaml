@@ -1,0 +1,22 @@
+# Copy to targets.yaml (gitignored). Secrets are referenced by ENV VAR NAME only —
+# never put actual tokens/passwords in this file.
+targets:
+  - name: fortigate-lab
+    vendor: fortigate
+    host: 127.0.0.1
+    port: 8443
+    auth_method: token
+    token_env_var: FORTIGATE_LAB_API_TOKEN
+    verify_tls: false
+    vdom: root
+    timeout: 30
+
+  - name: checkpoint-lab
+    vendor: checkpoint
+    host: 127.0.0.1
+    port: 8444
+    auth_method: api_key
+    api_key_env_var: CHECKPOINT_LAB_API_KEY
+    verify_tls: false
+    domain: null
+    timeout: 30
