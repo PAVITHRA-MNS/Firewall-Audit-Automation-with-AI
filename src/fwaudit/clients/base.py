@@ -8,6 +8,8 @@ just in prompts: `ReadOnlyViolation` is raised *before* anything goes over the w
 
 from __future__ import annotations
 
+import asyncio
+import time
 from abc import ABC, abstractmethod
 from types import TracebackType
 from typing import Any, Self
@@ -18,6 +20,13 @@ from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_attempt,
 from fwaudit.logging_config import get_logger
 
 logger = get_logger(__name__)
+
+# Per-client defaults for the reliability guardrails below. Not exposed as
+# constructor parameters (keeping vendor client constructors simple/stable) since
+# every target gets the same conservative, safe-by-default limits.
+_MAX_CONCURRENT_REQUESTS = 5
+_CIRCUIT_BREAKER_FAILURE_THRESHOLD = 5
+_CIRCUIT_BREAKER_COOLDOWN_SECONDS = 30.0
 
 
 class ReadOnlyViolation(RuntimeError):
@@ -31,6 +40,43 @@ class FirewallApiError(RuntimeError):
         super().__init__(f"firewall API error (status {status_code}): {payload}")
         self.status_code = status_code
         self.payload = payload
+
+
+class CircuitOpenError(RuntimeError):
+    """Raised instead of attempting a request when this target's circuit breaker is
+    open (too many consecutive failures recently) — fails fast instead of piling up
+    more slow/failing requests against a device that's already in trouble."""
+
+
+class _CircuitBreaker:
+    """A minimal per-client circuit breaker: after `threshold` consecutive
+    failures, opens for `cooldown` seconds (failing fast), then allows one trial
+    request; a success closes it again, a failure re-opens the cooldown."""
+
+    def __init__(self, threshold: int, cooldown: float) -> None:
+        self._threshold = threshold
+        self._cooldown = cooldown
+        self._consecutive_failures = 0
+        self._opened_at: float | None = None
+
+    def before_request(self) -> None:
+        if self._opened_at is None:
+            return
+        if time.monotonic() - self._opened_at < self._cooldown:
+            raise CircuitOpenError(
+                f"circuit open after {self._consecutive_failures} consecutive failures; "
+                f"retry after the {self._cooldown}s cooldown"
+            )
+        # Cooldown elapsed: allow one trial request through (half-open).
+
+    def record_success(self) -> None:
+        self._consecutive_failures = 0
+        self._opened_at = None
+
+    def record_failure(self) -> None:
+        self._consecutive_failures += 1
+        if self._consecutive_failures >= self._threshold:
+            self._opened_at = time.monotonic()
 
 
 def unwrap_json(response: httpx.Response) -> Any:
@@ -60,6 +106,15 @@ class AsyncApiClientBase(ABC):
         max_retries: int = 3,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
+        if not verify_tls:
+            logger.warning(
+                "tls_verification_disabled",
+                base_url=base_url,
+                message=(
+                    "TLS certificate verification is DISABLED for this target. Only use "
+                    "this for lab/mock devices with self-signed certs — never in production."
+                ),
+            )
         verify: bool | str = ca_bundle if (ca_bundle and verify_tls) else verify_tls
         self._client = httpx.AsyncClient(
             base_url=base_url,
@@ -68,6 +123,10 @@ class AsyncApiClientBase(ABC):
             transport=transport,
         )
         self._max_retries = max_retries
+        self._semaphore = asyncio.Semaphore(_MAX_CONCURRENT_REQUESTS)
+        self._circuit_breaker = _CircuitBreaker(
+            _CIRCUIT_BREAKER_FAILURE_THRESHOLD, _CIRCUIT_BREAKER_COOLDOWN_SECONDS
+        )
 
     @abstractmethod
     def guard(self, method: str, path: str, json_body: Any) -> None:
@@ -75,28 +134,41 @@ class AsyncApiClientBase(ABC):
 
     async def request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
         self.guard(method, path, kwargs.get("json"))
+        self._circuit_breaker.before_request()
         logger.debug(
             "http_request", method=method, path=path, params=kwargs.get("params"),
             json=kwargs.get("json"),
         )
 
-        response: httpx.Response | None = None
-        async for attempt in AsyncRetrying(
-            reraise=True,
-            stop=stop_after_attempt(self._max_retries),
-            wait=wait_exponential(multiplier=0.1, max=2),
-            retry=retry_if_exception_type(httpx.TransportError),
-        ):
-            with attempt:
-                response = await self._client.request(method, path, **kwargs)
-                if response.status_code >= 500:
-                    raise httpx.TransportError(f"server error {response.status_code}")
+        try:
+            response = await self._request_with_retry(method, path, **kwargs)
+        except Exception:
+            self._circuit_breaker.record_failure()
+            raise
+        self._circuit_breaker.record_success()
 
-        assert response is not None
         logger.debug(
             "http_response", method=method, path=path, status_code=response.status_code
         )
         return response
+
+    async def _request_with_retry(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+        # Bounds how many requests this client has in flight at once, independent
+        # of how many concurrent callers (e.g. a graph fan-out) are using it.
+        async with self._semaphore:
+            response: httpx.Response | None = None
+            async for attempt in AsyncRetrying(
+                reraise=True,
+                stop=stop_after_attempt(self._max_retries),
+                wait=wait_exponential(multiplier=0.1, max=2),
+                retry=retry_if_exception_type(httpx.TransportError),
+            ):
+                with attempt:
+                    response = await self._client.request(method, path, **kwargs)
+                    if response.status_code >= 500:
+                        raise httpx.TransportError(f"server error {response.status_code}")
+            assert response is not None
+            return response
 
     async def aclose(self) -> None:
         await self._client.aclose()

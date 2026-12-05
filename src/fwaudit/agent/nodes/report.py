@@ -23,5 +23,6 @@ def report_node(state: AuditState) -> dict[str, Any]:
         "errors": state.get("errors", []),
         "triage": state.get("triage", {}),
         "cross_vendor_observations": state.get("cross_vendor_observations", []),
+        "usage": state.get("usage", {}),
     }
     return {"report": report, "status": "complete"}

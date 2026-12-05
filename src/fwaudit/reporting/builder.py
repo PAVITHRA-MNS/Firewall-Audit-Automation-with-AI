@@ -31,6 +31,7 @@ def build_report_from_agent_state(state: Mapping[str, Any]) -> AuditReport:
         errors=state.get("errors", []),
         llm_provider=settings.llm_provider.value,
         llm_model=settings.llm_model,
+        usage=dict(state.get("usage", {})),
     )
 
 

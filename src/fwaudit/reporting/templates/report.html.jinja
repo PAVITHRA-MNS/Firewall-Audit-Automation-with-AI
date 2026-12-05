@@ -135,6 +135,9 @@
       prioritises, explains, and maps findings to compliance controls — it never
       invents a finding.</li>
   <li>LLM provider/model: {{ report.llm_provider or 'n/a' }} / {{ report.llm_model or 'n/a' }}</li>
+  {% if report.usage %}
+  <li>Estimated LLM usage: {{ report.usage.calls | default(0) }} call(s), ~{{ report.usage.estimated_input_tokens | default(0) }} input / ~{{ report.usage.estimated_output_tokens | default(0) }} output tokens (provider-agnostic character-based estimate)</li>
+  {% endif %}
   <li>Schema version: {{ report.schema_version }}</li>
 </ul>
 

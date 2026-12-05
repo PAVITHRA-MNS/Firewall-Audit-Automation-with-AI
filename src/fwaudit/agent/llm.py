@@ -79,3 +79,11 @@ def build_chat_model(
 def usage_tracker_for(settings: Settings | None = None) -> UsageTracker:
     settings = settings or get_settings()
     return UsageTracker(provider=settings.llm_provider.value, model=settings.llm_model)
+
+
+def estimate_tokens(text: str) -> int:
+    """A deliberately simple, provider-agnostic estimate (~4 chars/token). Used for
+    the usage summary surfaced in reports when exact provider-reported token counts
+    aren't available (e.g. behind `with_structured_output`, whose parsed result
+    doesn't always carry response metadata across every provider/method)."""
+    return max(1, len(text) // 4)

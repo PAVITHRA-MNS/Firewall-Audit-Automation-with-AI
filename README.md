@@ -9,11 +9,11 @@ hard constraints this project is built against.
 
 ## Status
 
-Phases 1-6 are complete: project scaffold/config/schema, mock firewall servers +
-read-only vendor API clients, normalisers + deterministic audit checks + compliance
-mappings, MCP servers exposing it all as tools, a LangGraph agent orchestrating the
-whole pipeline, and reporting/persistence/CLI around it. See
-[CLAUDE.md](CLAUDE.md) for the phase checklist.
+All 7 phases are complete. See [CLAUDE.md](CLAUDE.md) for the phase checklist,
+[CHANGELOG.md](CHANGELOG.md) for what each phase added, and "Known limitations"
+below for what's deliberately out of scope. Architecture: [docs/architecture.md](docs/architecture.md)
+(layer diagram, key design decisions) and [docs/agent-graph.md](docs/agent-graph.md)
+(the LangGraph node/edge diagram).
 
 ## Quickstart
 
@@ -34,6 +34,38 @@ make test
 # CLI
 python -m fwaudit.cli --help
 ```
+
+### Or, with Docker
+
+```bash
+docker compose up --build   # self-contained sample audit, no real firewall or LLM needed
+```
+
+This builds the image (non-root user) and runs `fwaudit audit-offline --fixture
+fortigate_a` by default, printing a findings table + compliance posture and
+persisting the report under a Docker volume. To also bring up the standalone mock
+firewall servers (for exploring the MCP tools/clients against something
+device-like): `docker compose --profile mocks up mocks` (ports 9001/9002).
+
+## Connecting real devices
+
+1. Copy `targets.example.yaml` to `targets.yaml` and describe each real target
+   (`vendor`, `host`, `port`, `auth_method`, and a `*_env_var` naming the
+   environment variable that will hold the actual credential — never an inline
+   secret). Set that environment variable (e.g. in `.env`, gitignored).
+2. Use a **read-only** credential: a dedicated FortiGate admin profile (all write
+   permissions set to "none") with an API token, trusted-hosts restricted to where
+   this tool runs; or a dedicated Check Point administrator with the **Read Only
+   All** permission profile. See [docs/threat-model.md](docs/threat-model.md) §2
+   for why this matters even though the client-side guard already blocks writes.
+3. Leave `verify_tls: true` (the default) for anything but a lab device with a
+   self-signed cert — disabling it logs a loud warning every time.
+4. `fwaudit targets test` runs a lightweight read-only connectivity check
+   (FortiGate: system status; Check Point: login + `show-access-layers` + logout)
+   against every configured target.
+5. `fwaudit run --request "Audit <target-name>"` or
+   `fwaudit mcp fortigate --transport stdio` (etc.) work identically against a real
+   target or a mock fixture — the only difference is what `targets.yaml` points at.
 
 ## Mock firewalls
 
@@ -227,6 +259,68 @@ full documented list, including:
   **environment variable names only**, never inline values.
 - `FWAUDIT_DEFAULT_TIMEOUT`, `FWAUDIT_VERIFY_TLS` — networking defaults.
 - `FWAUDIT_LOG_LEVEL`, `FWAUDIT_DATA_DIR` — logging and persistence.
+
+## Reliability and security hardening
+
+- **Read-only, enforced in code**: see [docs/threat-model.md](docs/threat-model.md)
+  §2 — `guard()` runs on every outgoing request in both vendor clients, before
+  anything reaches the network.
+- **Concurrency limiting + circuit breaker**: each client caps itself at 5
+  concurrent requests and opens a circuit (fails fast for 30s) after 5 consecutive
+  failures, so a struggling or unreachable device doesn't get hammered with retries
+  (`fwaudit.clients.base`).
+- **Secrets**: never stored inline, never logged — see
+  [docs/threat-model.md](docs/threat-model.md) §3.
+- **Prompt injection**: firewall-derived text is always delimited before reaching
+  an LLM prompt — see [docs/threat-model.md](docs/threat-model.md) §1.
+- **Scale**: `tests/test_performance.py` runs the full normalise+check pipeline
+  against a synthetic 5,000-rule policy and asserts the MCP summary and individual
+  finding payloads stay small regardless of ruleset size (this test is also what
+  caught and fixed a real unbounded-evidence bug in `DUPLICATE-RULE` — see
+  [CHANGELOG.md](CHANGELOG.md)).
+- **CI**: `.github/workflows/ci.yml` runs ruff/mypy/pytest and builds+smoke-tests
+  the Docker image on every push/PR.
+
+## Known limitations
+
+- **`STALE-RULE` is effectively FortiGate-only.** The Check Point mock (and, per
+  CLAUDE.md's own endpoint list, the real Check Point Management API in this
+  project's scope) exposes no hit-count data, so `hit_count` is always `None` for
+  Check Point rules and this check never fires for them.
+- **Cross-vendor analysis is a count-based heuristic**, not semantic rule matching
+  (`fwaudit.agent.nodes.cross_vendor`): it flags a large gap in critical/high
+  finding counts between vendors, not "the same application is allowed on one
+  vendor and blocked on the other." Deeper cross-vendor rule-equivalence matching
+  is a natural next step once this baseline is in place.
+- **Token/cost usage in reports is an estimate** (`fwaudit.agent.llm.estimate_tokens`,
+  ~4 chars/token), not an exact provider-reported count — `with_structured_output`'s
+  parsed result doesn't uniformly expose response metadata across every
+  provider/method, and wiring that up precisely per-provider was out of scope for
+  this pass.
+- **No OpenTelemetry/LangSmith tracing is wired in** by default (kept out to avoid
+  adding dependencies beyond the approved stack). LangSmith tracing for
+  LangChain/LangGraph is normally enabled purely via `LANGCHAIN_TRACING_V2`/
+  `LANGCHAIN_API_KEY` environment variables if you separately install the
+  `langsmith` package — no code changes needed, but it isn't validated here.
+- **`fwaudit run`'s live-LLM path is untested in this environment**: the full test
+  suite uses a `FakeChatModel` for deterministic graph-logic testing (per
+  CLAUDE.md's own Phase 5 guidance), and this development environment has no
+  configured Anthropic/OpenAI credentials to exercise a real provider end to end.
+  The CLI wiring was verified up to the point of constructing a real
+  `ChatAnthropic`/`ChatOpenAI` model; an optional live-LLM eval script (scoring
+  recall of planted issues and hallucination rate against real model output) is
+  the natural next step CLAUDE.md itself calls out as optional.
+- **`docker compose up` itself wasn't executed in this environment** (the Docker
+  CLI is present but no daemon is running here). What *was* verified directly: a
+  non-editable `pip install .` from exactly the files the Dockerfile copies
+  (`src/`, `mock_servers/`, `pyproject.toml`, `README.md`) succeeds, `mock_servers`
+  imports correctly from that directory without being an installed package, and
+  the image's default command (`fwaudit audit-offline --fixture fortigate_a
+  --framework "CIS Firewall"`) produces the expected findings table and compliance
+  posture. The one untested step is the Docker build/run layer itself (base image,
+  non-root user creation, volume mount).
+- **PDF report output** is mentioned as a "later" option in CLAUDE.md's reporting
+  spec and was not built — Markdown/HTML/JSON/CSV cover the required formats.
 
 ## Project layout
 

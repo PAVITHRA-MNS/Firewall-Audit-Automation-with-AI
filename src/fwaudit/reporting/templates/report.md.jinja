@@ -101,4 +101,7 @@ None.
   prioritises, explains, and maps findings to compliance controls — it never
   invents a finding.
 - LLM provider/model: {{ report.llm_provider or 'n/a' }} / {{ report.llm_model or 'n/a' }}
+{% if report.usage %}
+- Estimated LLM usage: {{ report.usage.calls | default(0) }} call(s), ~{{ report.usage.estimated_input_tokens | default(0) }} input / ~{{ report.usage.estimated_output_tokens | default(0) }} output tokens (provider-agnostic character-based estimate, not an exact provider-reported count)
+{% endif %}
 - Schema version: {{ report.schema_version }}

@@ -10,6 +10,7 @@ from typing import Any
 from langchain_core.language_models.chat_models import BaseChatModel
 from pydantic import BaseModel, Field
 
+from fwaudit.agent.llm import estimate_tokens
 from fwaudit.agent.prompts import load_prompt
 from fwaudit.agent.security import wrap_untrusted
 from fwaudit.agent.state import AuditState
@@ -45,6 +46,11 @@ def make_intake_node(
         # or mistyped target is surfaced as an error rather than silently dropped.
         targets = plan.targets or list(available_targets)
         frameworks = plan.frameworks or ["CIS Firewall"]
-        return {"target_names": targets, "frameworks": frameworks}
+        usage = {
+            "calls": 1,
+            "estimated_input_tokens": estimate_tokens(prompt),
+            "estimated_output_tokens": estimate_tokens(plan.model_dump_json()),
+        }
+        return {"target_names": targets, "frameworks": frameworks, "usage": usage}
 
     return intake_node

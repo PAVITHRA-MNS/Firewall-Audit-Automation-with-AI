@@ -205,6 +205,7 @@ def check_shadowed_rule(firewall: Firewall) -> list[Finding]:
 
 
 _ANY_NETWORK_SENTINEL = ipaddress.ip_network("0.0.0.0/0")
+_MAX_DUPLICATE_GROUP_EVIDENCE = 20
 
 
 @register_check("DUPLICATE-RULE", "Duplicate rule", Severity.MEDIUM)
@@ -228,7 +229,23 @@ def check_duplicate_rule(firewall: Firewall) -> list[Finding]:
     for duplicates in groups.values():
         if len(duplicates) < 2:
             continue
-        rule_ids = [r.id for r in duplicates]
+        # Evidence/rule_ids/description are capped so one large duplicate group
+        # (e.g. thousands of copy-pasted rules) can't produce an unbounded finding —
+        # the point is to flag the pattern, not enumerate every member.
+        shown = duplicates[:_MAX_DUPLICATE_GROUP_EVIDENCE]
+        rule_ids = [r.id for r in shown]
+        evidence: dict[str, Any] = {"rules": [_rule_evidence(r) for r in shown]}
+        shown_vendor_ids = [r.vendor_rule_id for r in shown]
+        if len(duplicates) > len(shown):
+            evidence["total_duplicate_count"] = len(duplicates)
+            description = (
+                f"{len(duplicates)} rules have identical match criteria, including: "
+                f"{shown_vendor_ids} (+{len(duplicates) - len(shown)} more)."
+            )
+        else:
+            description = (
+                f"{len(duplicates)} rules have identical match criteria: {shown_vendor_ids}."
+            )
         findings.append(
             _new_finding(
                 check_id="DUPLICATE-RULE",
@@ -236,11 +253,8 @@ def check_duplicate_rule(firewall: Firewall) -> list[Finding]:
                 severity=Severity.MEDIUM,
                 firewall=firewall,
                 rule_ids=rule_ids,
-                evidence={"rules": [_rule_evidence(r) for r in duplicates]},
-                description=(
-                    f"{len(duplicates)} rules have identical match criteria: "
-                    f"{[r.vendor_rule_id for r in duplicates]}."
-                ),
+                evidence=evidence,
+                description=description,
                 remediation="Remove the redundant duplicate(s), keeping one.",
             )
         )

@@ -32,6 +32,13 @@ def _merge_dict(left: dict[str, Any], right: dict[str, Any]) -> dict[str, Any]:
     return merged
 
 
+def _sum_usage(left: dict[str, int], right: dict[str, int]) -> dict[str, int]:
+    merged = dict(left)
+    for key, value in right.items():
+        merged[key] = merged.get(key, 0) + value
+    return merged
+
+
 class AuditState(TypedDict, total=False):
     # Intake
     audit_request: str
@@ -59,6 +66,11 @@ class AuditState(TypedDict, total=False):
     max_iterations: int
     tool_calls_made: int
     max_tool_calls: int
+
+    # Observability: estimated token usage, summed across every LLM-using node
+    # (see fwaudit.agent.llm.estimate_tokens — a provider-agnostic approximation,
+    # not an exact provider-reported count).
+    usage: Annotated[dict[str, int], _sum_usage]
 
     # Output
     report: dict[str, Any]

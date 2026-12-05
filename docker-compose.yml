@@ -1,0 +1,24 @@
+services:
+  # Default service: `docker compose up` builds the image and runs a self-contained
+  # sample audit against the fortigate_a mock fixture — no real firewall, no LLM,
+  # no other service required. Prints a findings table + compliance posture and
+  # persists the report under the audit_data volume.
+  app:
+    build: .
+    volumes:
+      - audit_data:/app/audit_data
+
+  # Optional: the standalone mock FortiGate/Check Point servers, for exploring the
+  # MCP tools or vendor API clients against something that behaves like a real
+  # device. Not started by a plain `docker compose up` — opt in with:
+  #   docker compose --profile mocks up mocks
+  mocks:
+    build: .
+    profiles: ["mocks"]
+    command: ["python", "-m", "mock_servers.main"]
+    ports:
+      - "9001:9001"
+      - "9002:9002"
+
+volumes:
+  audit_data:

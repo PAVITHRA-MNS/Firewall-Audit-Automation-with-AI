@@ -36,3 +36,4 @@ class AuditReport(BaseModel):
     errors: list[str] = Field(default_factory=list)
     llm_provider: str | None = None
     llm_model: str | None = None
+    usage: dict[str, int] = Field(default_factory=dict)

@@ -174,3 +174,14 @@ async def test_triage_investigates_low_confidence_findings_via_get_rule_details(
     graph = build_audit_graph(llm=_fake_llm(["fortigate_a"]), available_targets=_AVAILABLE)
     result = await run_audit("audit fortigate_a", graph=graph)
     assert result["tool_calls_made"] > 0
+
+
+async def test_usage_is_tracked_across_intake_and_triage() -> None:
+    graph = build_audit_graph(llm=_fake_llm(["fortigate_a"]), available_targets=_AVAILABLE)
+    result = await run_audit("audit fortigate_a", graph=graph)
+
+    usage = result["usage"]
+    assert usage["calls"] == 2  # one intake call, one triage call
+    assert usage["estimated_input_tokens"] > 0
+    assert usage["estimated_output_tokens"] > 0
+    assert result["report"]["usage"] == usage

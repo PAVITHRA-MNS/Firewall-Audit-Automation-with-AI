@@ -15,6 +15,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from mcp.server.mcpserver import MCPServer
 from pydantic import BaseModel, Field
 
+from fwaudit.agent.llm import estimate_tokens
 from fwaudit.agent.prompts import load_prompt
 from fwaudit.agent.security import wrap_untrusted
 from fwaudit.agent.state import AuditState
@@ -76,9 +77,15 @@ def make_triage_node(
         triage_result = await structured_llm.ainvoke(prompt)
         if not isinstance(triage_result, TriageResult):
             triage_result = TriageResult.model_validate(triage_result)
+        usage = {
+            "calls": 1,
+            "estimated_input_tokens": estimate_tokens(prompt),
+            "estimated_output_tokens": estimate_tokens(triage_result.model_dump_json()),
+        }
         return {
             "triage": {"items": [i.model_dump() for i in triage_result.items]},
             "tool_calls_made": tool_calls_made,
+            "usage": usage,
         }
 
     return triage_node
