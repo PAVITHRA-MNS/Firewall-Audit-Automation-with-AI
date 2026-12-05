@@ -3,6 +3,13 @@
 All notable changes to the Agentic Firewall Audit System, by phase (see
 [CLAUDE.md](CLAUDE.md) for the phase definitions this project was built against).
 
+## Post-7 — Local web dashboard
+
+- `fwaudit web`: a small FastAPI + Jinja2 dashboard (no new dependency) with two
+  things on it — collect a new report (pick a target + optional framework, runs the
+  deterministic collect → check → compliance pipeline directly, no LLM needed) and
+  view/download past reports (HTML/Markdown/JSON/CSV). Added on request.
+
 ## Phase 7 — Hardening, packaging, docs
 
 - Reliability: per-client concurrency limiting (5 concurrent requests), a circuit

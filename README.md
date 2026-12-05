@@ -9,11 +9,33 @@ hard constraints this project is built against.
 
 ## Status
 
-All 7 phases are complete. See [CLAUDE.md](CLAUDE.md) for the phase checklist,
-[CHANGELOG.md](CHANGELOG.md) for what each phase added, and "Known limitations"
-below for what's deliberately out of scope. Architecture: [docs/architecture.md](docs/architecture.md)
-(layer diagram, key design decisions) and [docs/agent-graph.md](docs/agent-graph.md)
-(the LangGraph node/edge diagram).
+All 7 phases are complete, plus a local web dashboard added on top. See
+[CLAUDE.md](CLAUDE.md) for the phase checklist, [CHANGELOG.md](CHANGELOG.md) for
+what each phase added, and "Known limitations" below for what's deliberately out of
+scope. Architecture: [docs/architecture.md](docs/architecture.md) (layer diagram,
+key design decisions) and [docs/agent-graph.md](docs/agent-graph.md) (the LangGraph
+node/edge diagram).
+
+## Web dashboard
+
+```bash
+fwaudit web   # opens http://127.0.0.1:8080 in your browser
+```
+
+A small local dashboard (FastAPI + Jinja2 — no new dependency) with exactly two
+things on it:
+
+- **Collect a new report** — pick a target (every mock fixture, plus anything in
+  your `targets.yaml`) and optionally a compliance framework, click "Collect
+  Report". This is **LLM-free**: it runs the deterministic collect → check →
+  compliance pipeline directly (the same engine `fwaudit audit-offline` and the
+  agent both call into), so it needs no API key and completes instantly for a mock
+  fixture.
+- **View past reports** — every collected report, with links to view it (the same
+  self-contained HTML report described below) or download it as Markdown/JSON/CSV.
+
+Running the full LangGraph agent (natural-language requests, LLM-based
+triage/narrative, human-in-the-loop review) stays a CLI concern — `fwaudit run`.
 
 ## Quickstart
 

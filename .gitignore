@@ -32,7 +32,7 @@ targets.yaml
 # Data / runtime artifacts
 *.sqlite3
 audit_data/
-reports/out/
+reports/
 
 # OS
 .DS_Store

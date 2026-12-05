@@ -431,6 +431,34 @@ def targets_test() -> None:
     console.print(table)
 
 
+@app.command()
+def web(
+    host: str = typer.Option("127.0.0.1", "--host", help="Host to bind"),
+    port: int = typer.Option(8080, "--port", help="Port to bind"),
+    open_browser: bool = typer.Option(
+        True, "--open/--no-open", help="Open the dashboard in your default browser"
+    ),
+) -> None:
+    """Run the local web dashboard: view past reports and collect new ones.
+
+    Deliberately LLM-free — every report it collects runs the deterministic
+    collect -> check -> compliance pipeline directly, so it needs no LLM provider
+    configured and completes instantly for a mock fixture.
+    """
+    import threading
+    import webbrowser
+
+    import uvicorn
+
+    from fwaudit.webapp import create_webapp
+
+    url = f"http://{host}:{port}"
+    typer.echo(f"Starting the dashboard at {url}  (Ctrl+C to stop)")
+    if open_browser:
+        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+    uvicorn.run(create_webapp(), host=host, port=port, log_level="info")
+
+
 mcp_app = typer.Typer(help="Run an MCP server over stdio or streamable-HTTP.")
 app.add_typer(mcp_app, name="mcp")
 

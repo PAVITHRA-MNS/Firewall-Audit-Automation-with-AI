@@ -77,3 +77,6 @@ firewall-audit/
 - [x] Phase 5 — LangGraph agent with stateful workflow
 - [x] Phase 6 — Reporting and CLI
 - [x] Phase 7 — Hardening, packaging, docs
+- [x] Post-7 — Local web dashboard (`fwaudit web`): view past reports, collect new
+      ones. Added on request, LLM-free, no new dependency (FastAPI/Jinja2 already
+      used elsewhere in the project).
