@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import typer
 from rich.console import Console
 from rich.table import Table
@@ -17,6 +19,39 @@ _SEVERITY_ORDER = {
     Severity.LOW: 1,
     Severity.INFO: 0,
 }
+
+
+def _print_findings_table(findings: list[dict[str, Any]], title: str) -> None:
+    console = Console()
+    table = Table(title=title)
+    table.add_column("Severity")
+    table.add_column("Check")
+    table.add_column("Firewall")
+    table.add_column("Rule(s)")
+    table.add_column("Title")
+    for finding in sorted(
+        findings, key=lambda f: (-_SEVERITY_ORDER[Severity(f["severity"])], f["check_id"])
+    ):
+        table.add_row(
+            finding["severity"],
+            finding["check_id"],
+            finding["firewall"],
+            ", ".join(finding.get("rule_ids", [])) or "-",
+            finding["title"],
+        )
+    console.print(table)
+
+
+def _print_compliance_tables(compliance_results: dict[str, list[dict[str, Any]]]) -> None:
+    console = Console()
+    for framework, controls in compliance_results.items():
+        table = Table(title=f"{framework} compliance posture")
+        table.add_column("Control")
+        table.add_column("Title")
+        table.add_column("Status")
+        for control in controls:
+            table.add_row(control["control_id"], control["title"], control["status"])
+        console.print(table)
 
 app = typer.Typer(
     name="fwaudit",
@@ -92,6 +127,95 @@ def audit_offline(
     for control in compliance_results:
         compliance_table.add_row(control.control_id, control.title, control.status.value)
     console.print(compliance_table)
+
+
+@app.command()
+def run(
+    request: str = typer.Option(
+        ..., "--request", help="Natural-language audit request, e.g. 'Audit all firewalls'"
+    ),
+    review: bool = typer.Option(
+        False, "--review", help="Pause for human approval before the report is finalised"
+    ),
+    checkpoint_db: str = typer.Option(
+        "audit_checkpoints.sqlite",
+        "--checkpoint-db",
+        help="SQLite file for LangGraph checkpointing (lets --review runs resume)",
+    ),
+    timeout_seconds: float = typer.Option(
+        300.0, "--timeout", help="Give up (and raise) if the run takes longer than this"
+    ),
+) -> None:
+    """Run the full LangGraph audit agent: parses `request`, discovers targets,
+    collects and checks each one in parallel, triages findings, and maps them to
+    compliance frameworks. Use `fwaudit review-resume` to continue a `--review` run."""
+    import asyncio
+    import uuid
+
+    from langchain_core.runnables import RunnableConfig
+    from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+
+    from fwaudit.agent.graph import build_audit_graph, run_audit
+
+    async def _run() -> None:
+        async with AsyncSqliteSaver.from_conn_string(checkpoint_db) as checkpointer:
+            graph = build_audit_graph(checkpointer=checkpointer, review=review)
+            thread_id = uuid.uuid4().hex
+            config: RunnableConfig = {"configurable": {"thread_id": thread_id}}
+            result = await run_audit(
+                request, graph=graph, config=config, timeout_seconds=timeout_seconds
+            )
+
+            if result.get("status") != "complete":
+                typer.echo(
+                    f"Paused for human review before finalising the report.\n"
+                    f"Resume with: fwaudit review-resume --thread-id {thread_id} "
+                    f"--checkpoint-db {checkpoint_db}"
+                )
+                return
+
+            for error in result.get("errors", []):
+                typer.echo(f"warning: {error}", err=True)
+            _print_findings_table(
+                result.get("findings", []), f"Findings ({len(result.get('findings', []))} total)"
+            )
+            _print_compliance_tables(result.get("compliance_results", {}))
+            for observation in result.get("cross_vendor_observations", []):
+                typer.echo(f"cross-vendor observation: {observation}")
+
+    asyncio.run(_run())
+
+
+@app.command("review-resume")
+def review_resume(
+    thread_id: str = typer.Option(
+        ..., "--thread-id", help="Thread id printed by `fwaudit run --review`"
+    ),
+    checkpoint_db: str = typer.Option(
+        "audit_checkpoints.sqlite", "--checkpoint-db", help="Same SQLite file the run used"
+    ),
+) -> None:
+    """Resume a `fwaudit run --review` that's paused before report finalisation."""
+    import asyncio
+
+    from langchain_core.runnables import RunnableConfig
+    from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+
+    from fwaudit.agent.graph import build_audit_graph
+
+    async def _resume() -> None:
+        async with AsyncSqliteSaver.from_conn_string(checkpoint_db) as checkpointer:
+            graph = build_audit_graph(checkpointer=checkpointer, review=True)
+            config: RunnableConfig = {"configurable": {"thread_id": thread_id}}
+            result = await graph.ainvoke(None, config=config)
+            for error in result.get("errors", []):
+                typer.echo(f"warning: {error}", err=True)
+            _print_findings_table(
+                result.get("findings", []), f"Findings ({len(result.get('findings', []))} total)"
+            )
+            _print_compliance_tables(result.get("compliance_results", {}))
+
+    asyncio.run(_resume())
 
 
 mcp_app = typer.Typer(help="Run an MCP server over stdio or streamable-HTTP.")

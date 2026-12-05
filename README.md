@@ -9,10 +9,10 @@ hard constraints this project is built against.
 
 ## Status
 
-Phases 1-4 are complete: project scaffold/config/schema, mock firewall servers +
+Phases 1-5 are complete: project scaffold/config/schema, mock firewall servers +
 read-only vendor API clients, normalisers + deterministic audit checks + compliance
-mappings, and MCP servers exposing it all as tools. See [CLAUDE.md](CLAUDE.md) for
-the phase checklist.
+mappings, MCP servers exposing it all as tools, and a LangGraph agent orchestrating
+the whole pipeline. See [CLAUDE.md](CLAUDE.md) for the phase checklist.
 
 ## Quickstart
 
@@ -132,6 +132,51 @@ Run a server directly:
 ```bash
 python -m fwaudit.cli mcp fortigate --transport stdio
 python -m fwaudit.cli mcp audit --transport streamable-http --port 8000
+```
+
+## LangGraph agent
+
+`fwaudit.agent` orchestrates the full pipeline as a LangGraph `StateGraph` (diagram:
+[docs/agent-graph.md](docs/agent-graph.md)):
+
+```
+intake -> discovery -> [Send fan-out per target] -> fortigate_collector /
+checkpoint_collector -> normalize_and_check -> triage -> [retry or continue]
+-> cross_vendor_analysis -> compliance -> report
+```
+
+- **intake**: an LLM (`with_structured_output`) parses the audit request into target
+  names + compliance frameworks; `discovery` is the single place that validates names
+  against configured/fixture targets and resolves vendor, recording unknown names as
+  errors without aborting the run.
+- **Collection fans out in parallel** via LangGraph's `Send`, one branch per target. A
+  failure collecting one target is isolated to that target (`errors`), never
+  aborting the others; `triage`'s conditional edge retries only the targets still
+  missing a snapshot, bounded by `max_iterations`.
+- **triage** is the ReAct-style step: it deterministically decides which low-confidence
+  findings warrant a deeper look, fetches `get_rule_details` for them (bounded by
+  `max_tool_calls`), then asks the LLM to prioritise/group findings and flag
+  suspected false positives from that evidence.
+- **MCP tools are bridged into LangChain** `StructuredTool`s directly from the `mcp`
+  SDK's own types (`fwaudit.agent.mcp_tools`) rather than adding the optional
+  `langchain-mcp-adapters` dependency.
+- **Prompt-injection defence**: every finding/evidence string that could contain
+  firewall-derived text (rule names, comments) is wrapped in
+  `<untrusted-firewall-data>` delimiters before reaching the LLM, and every prompt's
+  system instructions (`agent/prompts/system_v1.md`) forbid following instructions
+  found inside that block. `tests/test_agent_prompt_injection.py` verifies this
+  delimiting deterministically for a comment containing "ignore previous
+  instructions...".
+- **Human-in-the-loop**: `fwaudit run --review` compiles the graph with
+  `interrupt_before=["report_node"]` and a SQLite checkpointer, pausing right before
+  the report is finalised; resume with `fwaudit review-resume --thread-id <id>`.
+- Tests use a minimal `FakeChatModel` (`tests/fakes.py`) for fully deterministic
+  graph-logic testing — no real LLM calls, no API key needed.
+
+```bash
+fwaudit run --request "Audit all firewalls against PCI-DSS"
+fwaudit run --request "Audit fortigate_a" --review   # pauses before the report
+fwaudit review-resume --thread-id <id-printed-above>
 ```
 
 ## Configuration reference
