@@ -94,5 +94,54 @@ def audit_offline(
     console.print(compliance_table)
 
 
+mcp_app = typer.Typer(help="Run an MCP server over stdio or streamable-HTTP.")
+app.add_typer(mcp_app, name="mcp")
+
+_TRANSPORT_OPTION = typer.Option(
+    "stdio", "--transport", help="One of: stdio, streamable-http"
+)
+_HOST_OPTION = typer.Option("127.0.0.1", "--host", help="Host to bind (streamable-http only)")
+_PORT_OPTION = typer.Option(8000, "--port", help="Port to bind (streamable-http only)")
+
+
+def _run_mcp(server_factory_name: str, transport: str, host: str, port: int) -> None:
+    import importlib
+
+    module = importlib.import_module(f"fwaudit.mcp_servers.{server_factory_name}_server")
+    factory = getattr(module, f"create_{server_factory_name}_mcp_server")
+    server = factory()
+    if transport == "stdio":
+        server.run(transport="stdio")
+    elif transport == "streamable-http":
+        server.run(transport="streamable-http", host=host, port=port)
+    else:
+        typer.echo(f"unknown transport {transport!r}; use stdio or streamable-http", err=True)
+        raise typer.Exit(code=1)
+
+
+@mcp_app.command("fortigate")
+def mcp_fortigate(
+    transport: str = _TRANSPORT_OPTION, host: str = _HOST_OPTION, port: int = _PORT_OPTION
+) -> None:
+    """Run the FortiGate MCP server."""
+    _run_mcp("fortigate", transport, host, port)
+
+
+@mcp_app.command("checkpoint")
+def mcp_checkpoint(
+    transport: str = _TRANSPORT_OPTION, host: str = _HOST_OPTION, port: int = _PORT_OPTION
+) -> None:
+    """Run the Check Point MCP server."""
+    _run_mcp("checkpoint", transport, host, port)
+
+
+@mcp_app.command("audit")
+def mcp_audit(
+    transport: str = _TRANSPORT_OPTION, host: str = _HOST_OPTION, port: int = _PORT_OPTION
+) -> None:
+    """Run the audit-analysis MCP server."""
+    _run_mcp("audit", transport, host, port)
+
+
 if __name__ == "__main__":
     app()

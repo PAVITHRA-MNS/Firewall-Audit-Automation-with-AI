@@ -9,9 +9,10 @@ hard constraints this project is built against.
 
 ## Status
 
-Phases 1-3 are complete: project scaffold/config/schema, mock firewall servers +
-read-only vendor API clients, and normalisers + deterministic audit checks +
-compliance mappings. See [CLAUDE.md](CLAUDE.md) for the phase checklist.
+Phases 1-4 are complete: project scaffold/config/schema, mock firewall servers +
+read-only vendor API clients, normalisers + deterministic audit checks + compliance
+mappings, and MCP servers exposing it all as tools. See [CLAUDE.md](CLAUDE.md) for
+the phase checklist.
 
 ## Quickstart
 
@@ -97,6 +98,40 @@ Try it without any firewall or LLM:
 ```bash
 python -m fwaudit.cli audit-offline --fixture fortigate_a --framework "CIS Firewall"
 python -m fwaudit.cli audit-offline --fixture fortigate_clean   # zero findings, all pass
+```
+
+## MCP servers
+
+Three servers under `fwaudit.mcp_servers/` (built on the `mcp` SDK's `MCPServer`,
+the v2 successor to `FastMCP`) expose all of the above as MCP tools/resources/
+prompts:
+
+- **fortigate** — `list_fortigate_targets`, `get_fortigate_system_status`,
+  `get_fortigate_policies`, `get_fortigate_address_objects`, `get_fortigate_services`,
+  `get_fortigate_admin_settings`, `get_fortigate_policy_hits`. Every tool is GET-only
+  by construction (`FortiGateClient.guard()`).
+- **checkpoint** — `list_checkpoint_targets`, `list_policy_packages`,
+  `get_checkpoint_access_layers`, `get_checkpoint_rulebase` (paged, section-flattened,
+  object-dictionary resolved), `get_checkpoint_objects`, `get_checkpoint_gateways`.
+  Session login/logout happens inside each call; the sid is never returned.
+- **audit** — `collect_and_normalize(target)` returns a compact summary plus a
+  `snapshot_id` (the full normalised dataset stays server-side); `run_check`,
+  `run_all_checks`, `map_to_compliance`, `get_rule_details`, and `compare_snapshots`
+  all operate by snapshot id, so a large ruleset never has to pass through the LLM's
+  context in one piece. `target` accepts either a configured firewall name or a mock
+  fixture name (e.g. `fortigate_a`) for fully offline use. Also exposes
+  `checks://catalogue` and `compliance://frameworks` resources, and `full_audit` /
+  `single_rule_review` prompts.
+
+Every tool runs through a shared error boundary (`fwaudit.mcp_servers.common`) that
+converts any exception into a structured `{"error": true, "error_type", "message"}`
+payload — never a raised exception, a stack trace, or a secret.
+
+Run a server directly:
+
+```bash
+python -m fwaudit.cli mcp fortigate --transport stdio
+python -m fwaudit.cli mcp audit --transport streamable-http --port 8000
 ```
 
 ## Configuration reference
