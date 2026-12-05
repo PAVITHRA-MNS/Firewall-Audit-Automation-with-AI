@@ -1,0 +1,104 @@
+# Firewall Audit Report
+
+- **Report ID:** `{{ report.id }}`
+- **Generated:** {{ report.generated_at }}
+- **Targets:** {{ report.target_ids | join(', ') if report.target_ids else '(none)' }}
+- **Frameworks:** {{ report.frameworks | join(', ') if report.frameworks else '(none)' }}
+
+## Executive Summary
+
+- **Risk score:** {{ risk_score }} (critical=10, high=5, medium=2, low=1, info=0, summed per finding)
+- **Total findings:** {{ report.findings | length }}
+{% if trend %}
+- **Trend vs previous run** (`{{ trend.previous_id }}`, {{ trend.previous_generated_at }}): {{ trend.new_count }} new, {{ trend.resolved_count }} resolved
+{% endif %}
+{% if narrative %}
+
+{{ narrative.executive_summary }}
+{% endif %}
+
+### Top risks
+{% if top_risks %}
+{% for f in top_risks %}
+{{ loop.index }}. **[{{ f.severity.value | upper }}] {{ f.title }}** ({{ f.check_id }}) — firewall `{{ f.firewall }}`, rule(s): {{ f.rule_ids | join(', ') if f.rule_ids else '-' }}
+{% endfor %}
+{% else %}
+No findings.
+{% endif %}
+
+### Compliance posture by framework
+{% for framework, counts in posture_by_framework.items() %}
+- **{{ framework }}**: {{ counts.pass }} pass / {{ counts.fail }} fail / {{ counts.not_assessed }} not assessed
+{% endfor %}
+
+## Per-firewall detail
+{% for firewall, findings in findings_by_firewall.items() %}
+### {{ firewall }}
+
+| Severity | Check | Rule(s) | Title | Evidence |
+|---|---|---|---|---|
+{% for f in findings %}
+| {{ f.severity.value }} | {{ f.check_id }} | {{ f.rule_ids | join(', ') if f.rule_ids else '-' }} | {{ f.title }} | {{ f.description }} |
+{% endfor %}
+{% endfor %}
+{% if not findings_by_firewall %}
+No per-firewall findings.
+{% endif %}
+
+## Cross-vendor consistency
+{% if report.cross_vendor_observations %}
+{% for o in report.cross_vendor_observations %}
+- {{ o }}
+{% endfor %}
+{% else %}
+No cross-vendor observations recorded (single-vendor run, or no divergence detected).
+{% endif %}
+
+## Compliance matrix
+| Framework | Control | Title | Status |
+|---|---|---|---|
+{% for control in report.compliance_results %}
+| {{ control.framework }} | {{ control.control_id }} | {{ control.title }} | {{ control.status.value }} |
+{% endfor %}
+
+{% if narrative %}
+## Remediation narrative
+
+{{ narrative.remediation_narrative }}
+{% endif %}
+
+{% if trend and trend.new_findings %}
+## New findings since previous run
+| Severity | Check | Firewall | Rule(s) | Title |
+|---|---|---|---|---|
+{% for f in trend.new_findings %}
+| {{ f.severity.value }} | {{ f.check_id }} | {{ f.firewall }} | {{ f.rule_ids | join(', ') if f.rule_ids else '-' }} | {{ f.title }} |
+{% endfor %}
+{% endif %}
+
+{% if trend and trend.resolved_findings %}
+## Resolved findings since previous run
+| Severity | Check | Firewall | Rule(s) | Title |
+|---|---|---|---|---|
+{% for f in trend.resolved_findings %}
+| {{ f.severity.value }} | {{ f.check_id }} | {{ f.firewall }} | {{ f.rule_ids | join(', ') if f.rule_ids else '-' }} | {{ f.title }} |
+{% endfor %}
+{% endif %}
+
+## Errors
+{% if report.errors %}
+{% for e in report.errors %}
+- {{ e }}
+{% endfor %}
+{% else %}
+None.
+{% endif %}
+
+## Appendix: Methodology
+
+- Deterministic checks run: {{ checks_run | join(', ') if checks_run else '(none)' }}
+- Findings are computed entirely by deterministic checks; the LLM (if used) only
+  prioritises, explains, and maps findings to compliance controls — it never
+  invents a finding.
+- LLM provider/model: {{ report.llm_provider or 'n/a' }} / {{ report.llm_model or 'n/a' }}
+- Schema version: {{ report.schema_version }}

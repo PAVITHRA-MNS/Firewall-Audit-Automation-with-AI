@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Firewall Audit Report {{ report.id }}</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: -apple-system, Segoe UI, Roboto, Arial, sans-serif; margin: 2rem auto; max-width: 1100px; padding: 0 1rem; line-height: 1.5; }
+  h1, h2, h3 { line-height: 1.2; }
+  table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+  th, td { border: 1px solid #8884; padding: 0.4rem 0.6rem; text-align: left; vertical-align: top; }
+  th { cursor: pointer; user-select: none; background: #8882; }
+  th.sorted-asc::after { content: " \25B2"; }
+  th.sorted-desc::after { content: " \25BC"; }
+  .sev-critical { color: #b00020; font-weight: 600; }
+  .sev-high { color: #d8560f; font-weight: 600; }
+  .sev-medium { color: #a67c00; }
+  .sev-low { color: #2e7d32; }
+  .sev-info { color: #555; }
+  .pass { color: #2e7d32; }
+  .fail { color: #b00020; }
+  .not_assessed { color: #777; }
+  .meta { color: #777; font-size: 0.9em; }
+  code { background: #8882; padding: 0.1em 0.3em; border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<h1>Firewall Audit Report</h1>
+<p class="meta">
+  Report ID <code>{{ report.id }}</code> &middot; generated {{ report.generated_at }} &middot;
+  targets: {{ report.target_ids | join(', ') if report.target_ids else '(none)' }} &middot;
+  frameworks: {{ report.frameworks | join(', ') if report.frameworks else '(none)' }}
+</p>
+
+<h2>Executive Summary</h2>
+<p>
+  <strong>Risk score:</strong> {{ risk_score }} &middot;
+  <strong>Total findings:</strong> {{ report.findings | length }}
+  {% if trend %}
+  &middot; <strong>Trend</strong> vs <code>{{ trend.previous_id }}</code>:
+  {{ trend.new_count }} new, {{ trend.resolved_count }} resolved
+  {% endif %}
+</p>
+{% if narrative %}
+<p>{{ narrative.executive_summary }}</p>
+{% endif %}
+
+<h3>Top risks</h3>
+{% if top_risks %}
+<ol>
+  {% for f in top_risks %}
+  <li><span class="sev-{{ f.severity.value }}">[{{ f.severity.value | upper }}]</span>
+      {{ f.title }} ({{ f.check_id }}) — firewall <code>{{ f.firewall }}</code>,
+      rule(s): {{ f.rule_ids | join(', ') if f.rule_ids else '-' }}</li>
+  {% endfor %}
+</ol>
+{% else %}
+<p>No findings.</p>
+{% endif %}
+
+<h3>Compliance posture by framework</h3>
+<table class="sortable">
+<thead><tr><th>Framework</th><th>Pass</th><th>Fail</th><th>Not assessed</th></tr></thead>
+<tbody>
+{% for framework, counts in posture_by_framework.items() %}
+<tr><td>{{ framework }}</td><td class="pass">{{ counts.pass }}</td><td class="fail">{{ counts.fail }}</td><td class="not_assessed">{{ counts.not_assessed }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+
+<h2>Per-firewall detail</h2>
+{% for firewall, findings in findings_by_firewall.items() %}
+<h3>{{ firewall }}</h3>
+<table class="sortable">
+<thead><tr><th>Severity</th><th>Check</th><th>Rule(s)</th><th>Title</th><th>Evidence</th></tr></thead>
+<tbody>
+{% for f in findings %}
+<tr>
+  <td class="sev-{{ f.severity.value }}">{{ f.severity.value }}</td>
+  <td>{{ f.check_id }}</td>
+  <td>{{ f.rule_ids | join(', ') if f.rule_ids else '-' }}</td>
+  <td>{{ f.title }}</td>
+  <td>{{ f.description }}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% else %}
+<p>No per-firewall findings.</p>
+{% endfor %}
+
+<h2>Cross-vendor consistency</h2>
+{% if report.cross_vendor_observations %}
+<ul>
+  {% for o in report.cross_vendor_observations %}
+  <li>{{ o }}</li>
+  {% endfor %}
+</ul>
+{% else %}
+<p>No cross-vendor observations recorded (single-vendor run, or no divergence detected).</p>
+{% endif %}
+
+<h2>Compliance matrix</h2>
+<table class="sortable">
+<thead><tr><th>Framework</th><th>Control</th><th>Title</th><th>Status</th></tr></thead>
+<tbody>
+{% for control in report.compliance_results %}
+<tr>
+  <td>{{ control.framework }}</td>
+  <td>{{ control.control_id }}</td>
+  <td>{{ control.title }}</td>
+  <td class="{{ control.status.value }}">{{ control.status.value }}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+
+{% if narrative %}
+<h2>Remediation narrative</h2>
+<p>{{ narrative.remediation_narrative }}</p>
+{% endif %}
+
+<h2>Errors</h2>
+{% if report.errors %}
+<ul>{% for e in report.errors %}<li>{{ e }}</li>{% endfor %}</ul>
+{% else %}
+<p>None.</p>
+{% endif %}
+
+<h2>Appendix: Methodology</h2>
+<ul>
+  <li>Deterministic checks run: {{ checks_run | join(', ') if checks_run else '(none)' }}</li>
+  <li>Findings are computed entirely by deterministic checks; the LLM (if used) only
+      prioritises, explains, and maps findings to compliance controls — it never
+      invents a finding.</li>
+  <li>LLM provider/model: {{ report.llm_provider or 'n/a' }} / {{ report.llm_model or 'n/a' }}</li>
+  <li>Schema version: {{ report.schema_version }}</li>
+</ul>
+
+<script>
+// Minimal sortable-table behaviour: click a header to sort its column.
+document.querySelectorAll("table.sortable").forEach(function (table) {
+  var headers = table.querySelectorAll("th");
+  headers.forEach(function (th, colIndex) {
+    th.addEventListener("click", function () {
+      var tbody = table.querySelector("tbody");
+      var rows = Array.prototype.slice.call(tbody.querySelectorAll("tr"));
+      var asc = !th.classList.contains("sorted-asc");
+      headers.forEach(function (h) { h.classList.remove("sorted-asc", "sorted-desc"); });
+      th.classList.add(asc ? "sorted-asc" : "sorted-desc");
+      rows.sort(function (a, b) {
+        var av = a.children[colIndex].textContent.trim();
+        var bv = b.children[colIndex].textContent.trim();
+        var an = parseFloat(av), bn = parseFloat(bv);
+        var cmp = (!isNaN(an) && !isNaN(bn)) ? an - bn : av.localeCompare(bv);
+        return asc ? cmp : -cmp;
+      });
+      rows.forEach(function (row) { tbody.appendChild(row); });
+    });
+  });
+});
+</script>
+
+</body>
+</html>

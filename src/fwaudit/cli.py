@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 import typer
@@ -53,6 +54,25 @@ def _print_compliance_tables(compliance_results: dict[str, list[dict[str, Any]]]
             table.add_row(control["control_id"], control["title"], control["status"])
         console.print(table)
 
+
+def _save_and_print_result(result: Mapping[str, Any]) -> None:
+    from fwaudit.reporting import build_report_from_agent_state
+    from fwaudit.storage import save_report
+
+    for error in result.get("errors", []):
+        typer.echo(f"warning: {error}", err=True)
+    _print_findings_table(
+        result.get("findings", []), f"Findings ({len(result.get('findings', []))} total)"
+    )
+    _print_compliance_tables(result.get("compliance_results", {}))
+    for observation in result.get("cross_vendor_observations", []):
+        typer.echo(f"cross-vendor observation: {observation}")
+
+    report = build_report_from_agent_state(result)
+    save_report(report)
+    typer.echo(f"Saved audit run {report.id!r} (render with `fwaudit report render {report.id}`)")
+
+
 app = typer.Typer(
     name="fwaudit",
     help="Agentic Firewall Audit System — read-only audits of FortiGate and "
@@ -95,11 +115,20 @@ def audit_offline(
         )
         raise typer.Exit(code=1)
 
+    from fwaudit.reporting import build_report_from_offline_audit
+    from fwaudit.storage import save_report
+
     try:
         firewall, findings, compliance_results = run_offline_audit(fixture, framework)
     except ValueError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=1) from exc
+
+    report = build_report_from_offline_audit(
+        firewall.id, findings, compliance_results, framework=framework
+    )
+    save_report(report)
+    typer.echo(f"Saved audit run {report.id!r} (render with `fwaudit report render {report.id}`)")
 
     console = Console()
     table = Table(title=f"Findings for {firewall.id} ({len(findings)} total)")
@@ -174,14 +203,7 @@ def run(
                 )
                 return
 
-            for error in result.get("errors", []):
-                typer.echo(f"warning: {error}", err=True)
-            _print_findings_table(
-                result.get("findings", []), f"Findings ({len(result.get('findings', []))} total)"
-            )
-            _print_compliance_tables(result.get("compliance_results", {}))
-            for observation in result.get("cross_vendor_observations", []):
-                typer.echo(f"cross-vendor observation: {observation}")
+            _save_and_print_result(result)
 
     asyncio.run(_run())
 
@@ -208,14 +230,205 @@ def review_resume(
             graph = build_audit_graph(checkpointer=checkpointer, review=True)
             config: RunnableConfig = {"configurable": {"thread_id": thread_id}}
             result = await graph.ainvoke(None, config=config)
-            for error in result.get("errors", []):
-                typer.echo(f"warning: {error}", err=True)
-            _print_findings_table(
-                result.get("findings", []), f"Findings ({len(result.get('findings', []))} total)"
-            )
-            _print_compliance_tables(result.get("compliance_results", {}))
+            _save_and_print_result(result)
 
     asyncio.run(_resume())
+
+
+checks_app = typer.Typer(help="Inspect the deterministic check registry.")
+app.add_typer(checks_app, name="checks")
+
+
+@checks_app.command("list")
+def checks_list() -> None:
+    """List every registered deterministic check (id, title, severity)."""
+    from fwaudit.checks import list_checks
+
+    console = Console()
+    table = Table(title="Registered checks")
+    table.add_column("ID")
+    table.add_column("Title")
+    table.add_column("Severity")
+    for check in list_checks():
+        table.add_row(check.id, check.title, check.severity.value)
+    console.print(table)
+
+
+report_app = typer.Typer(help="Render and inspect persisted audit reports.")
+app.add_typer(report_app, name="report")
+
+
+@report_app.command("list")
+def report_list() -> None:
+    """List persisted audit runs, most recent first."""
+    from fwaudit.storage import list_reports
+
+    console = Console()
+    table = Table(title="Audit runs")
+    table.add_column("ID")
+    table.add_column("Generated")
+    table.add_column("Targets")
+    table.add_column("Frameworks")
+    for row in list_reports():
+        table.add_row(
+            row["id"],
+            row["generated_at"],
+            ", ".join(row["target_ids"]),
+            ", ".join(row["frameworks"]),
+        )
+    console.print(table)
+
+
+@report_app.command("render")
+def report_render(
+    audit_id: str = typer.Argument(..., help="Audit run id, from `fwaudit report list`"),
+    fmt: str = typer.Option("md", "--format", help="One of: md, html, json, csv"),
+    output: str | None = typer.Option(
+        None, "--output", help="Write to this file instead of stdout"
+    ),
+    previous: str | None = typer.Option(
+        None, "--previous", help="Another audit id to compute a trend against"
+    ),
+    narrative: bool = typer.Option(
+        False,
+        "--narrative",
+        help=(
+            "Generate an LLM executive summary/remediation narrative (md/html "
+            "only, calls the configured LLM provider)"
+        ),
+    ),
+) -> None:
+    """Render a persisted audit run as Markdown, HTML, JSON, or CSV."""
+    import asyncio
+
+    from fwaudit.reporting import generate_narrative, render
+    from fwaudit.storage import load_report
+
+    try:
+        report = load_report(audit_id)
+    except KeyError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+
+    previous_report = None
+    if previous:
+        try:
+            previous_report = load_report(previous)
+        except KeyError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(code=1) from exc
+
+    narrative_result = None
+    if narrative:
+        if fmt not in ("md", "html"):
+            typer.echo("--narrative only applies to --format md or html", err=True)
+            raise typer.Exit(code=1)
+        from fwaudit.agent.llm import build_chat_model
+
+        narrative_result = asyncio.run(generate_narrative(build_chat_model(), report))
+
+    kwargs: dict[str, Any] = {}
+    if fmt in ("md", "html"):
+        kwargs = {"previous_report": previous_report, "narrative": narrative_result}
+    try:
+        rendered = render(report, fmt, **kwargs)
+    except ValueError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+
+    if output:
+        from pathlib import Path
+
+        Path(output).write_text(rendered, encoding="utf-8")
+        typer.echo(f"Wrote {output}")
+    else:
+        typer.echo(rendered)
+
+
+@app.command()
+def diff(
+    audit_a: str = typer.Argument(..., help="Older audit run id"),
+    audit_b: str = typer.Argument(..., help="Newer audit run id"),
+) -> None:
+    """Show findings that are new or resolved between two persisted audit runs."""
+    from fwaudit.reporting import diff_reports
+    from fwaudit.storage import load_report
+
+    try:
+        report_a = load_report(audit_a)
+        report_b = load_report(audit_b)
+    except KeyError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+
+    delta = diff_reports(report_a, report_b)
+    console = Console()
+    for label in ("new", "resolved"):
+        table = Table(title=f"{label.capitalize()} findings ({len(delta[label])})")
+        table.add_column("Severity")
+        table.add_column("Check")
+        table.add_column("Firewall")
+        table.add_column("Rule(s)")
+        table.add_column("Title")
+        for finding in delta[label]:
+            table.add_row(
+                finding.severity.value,
+                finding.check_id,
+                finding.firewall,
+                ", ".join(finding.rule_ids) or "-",
+                finding.title,
+            )
+        console.print(table)
+
+
+targets_app = typer.Typer(help="Inspect and test configured firewall targets.")
+app.add_typer(targets_app, name="targets")
+
+
+@targets_app.command("test")
+def targets_test() -> None:
+    """Attempt a lightweight read-only connectivity check against every configured
+    target in targets.yaml (FortiGate: system status; Check Point: login/logout)."""
+    import asyncio
+
+    from fwaudit.clients.checkpoint import CheckPointClient
+    from fwaudit.clients.fortigate import FortiGateClient
+    from fwaudit.config import Vendor, get_settings
+
+    try:
+        targets = get_settings().load_targets()
+    except FileNotFoundError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+
+    if not targets:
+        typer.echo("no targets configured")
+        return
+
+    async def _test_one(target: Any) -> tuple[str, bool, str]:
+        try:
+            if target.vendor is Vendor.FORTIGATE:
+                async with FortiGateClient(target) as client:
+                    await client.get_system_status()
+            else:
+                async with CheckPointClient(target) as client:
+                    await client.get_access_layers()
+            return (target.name, True, "ok")
+        except Exception as exc:  # noqa: BLE001 - reporting connectivity, not re-raising
+            return (target.name, False, str(exc))
+
+    async def _test_all() -> list[tuple[str, bool, str]]:
+        return list(await asyncio.gather(*(_test_one(t) for t in targets)))
+
+    results = asyncio.run(_test_all())
+    console = Console()
+    table = Table(title="Target connectivity")
+    table.add_column("Target")
+    table.add_column("Status")
+    table.add_column("Detail")
+    for name, ok, detail in results:
+        table.add_row(name, "OK" if ok else "FAILED", detail)
+    console.print(table)
 
 
 mcp_app = typer.Typer(help="Run an MCP server over stdio or streamable-HTTP.")

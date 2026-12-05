@@ -9,10 +9,11 @@ hard constraints this project is built against.
 
 ## Status
 
-Phases 1-5 are complete: project scaffold/config/schema, mock firewall servers +
+Phases 1-6 are complete: project scaffold/config/schema, mock firewall servers +
 read-only vendor API clients, normalisers + deterministic audit checks + compliance
-mappings, MCP servers exposing it all as tools, and a LangGraph agent orchestrating
-the whole pipeline. See [CLAUDE.md](CLAUDE.md) for the phase checklist.
+mappings, MCP servers exposing it all as tools, a LangGraph agent orchestrating the
+whole pipeline, and reporting/persistence/CLI around it. See
+[CLAUDE.md](CLAUDE.md) for the phase checklist.
 
 ## Quickstart
 
@@ -178,6 +179,40 @@ fwaudit run --request "Audit all firewalls against PCI-DSS"
 fwaudit run --request "Audit fortigate_a" --review   # pauses before the report
 fwaudit review-resume --thread-id <id-printed-above>
 ```
+
+## Reporting, persistence, and the rest of the CLI
+
+Every `run` and `audit-offline` invocation builds an `AuditReport`
+(`fwaudit.models.AuditReport`, schema-versioned) and persists it to a local SQLite
+store (`fwaudit.storage`, one row per run, `FWAUDIT_DATA_DIR/audit_runs.sqlite3`).
+
+```bash
+fwaudit checks list                      # every deterministic check: id, title, severity
+fwaudit report list                      # persisted audit runs, most recent first
+fwaudit report render <audit-id> --format md|html|json|csv [--output path]
+fwaudit report render <audit-id> --format md --previous <older-audit-id>  # trend section
+fwaudit report render <audit-id> --format md --narrative  # adds an LLM executive
+                                                           # summary + remediation
+                                                           # narrative (calls the LLM)
+fwaudit diff <older-audit-id> <newer-audit-id>  # new/resolved findings between runs
+fwaudit targets test                     # read-only connectivity check per configured target
+```
+
+`fwaudit.reporting`:
+- **`render_markdown`/`render_html`/`render_json`/`render_csv`** — Jinja2 templates
+  (`reporting/templates/`) covering executive summary (risk score, top 5 risks,
+  compliance posture, optional trend vs a previous run), per-firewall findings
+  tables, cross-vendor observations, the compliance matrix, and a methodology
+  appendix (checks run, LLM provider/model). The HTML output is self-contained
+  (inline CSS/JS, sortable tables, no external resources).
+- **`diff_reports`** — matches findings across two reports by `(check_id, firewall,
+  rule_ids)` signature (finding ids are fresh per run) to compute new/resolved/
+  persisted findings; used by both `fwaudit diff` and the "trend" section.
+- **`generate_narrative`** — the only LLM-written part of a report (executive
+  summary + remediation narrative), generated strictly from the report's structured
+  findings. A post-check (`strip_unverified_rule_ids`) replaces any rule ID the
+  model mentions that isn't actually present in those findings, so a hallucinated
+  reference can't make it into a report.
 
 ## Configuration reference
 

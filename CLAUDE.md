@@ -75,5 +75,5 @@ firewall-audit/
 - [x] Phase 3 — Normalisers and deterministic audit checks
 - [x] Phase 4 — MCP servers
 - [x] Phase 5 — LangGraph agent with stateful workflow
-- [ ] Phase 6 — Reporting and CLI
+- [x] Phase 6 — Reporting and CLI
 - [ ] Phase 7 — Hardening, packaging, docs

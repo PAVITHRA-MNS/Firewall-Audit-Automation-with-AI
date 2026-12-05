@@ -25,12 +25,14 @@ class ComplianceControlResult(BaseModel):
 class AuditReport(BaseModel):
     """A consolidated audit report across one or more firewall targets."""
 
+    schema_version: int = 1
     id: str
     generated_at: datetime
     target_ids: list[str] = Field(default_factory=list)
     frameworks: list[str] = Field(default_factory=list)
     findings: list[Finding] = Field(default_factory=list)
     compliance_results: list[ComplianceControlResult] = Field(default_factory=list)
+    cross_vendor_observations: list[str] = Field(default_factory=list)
     errors: list[str] = Field(default_factory=list)
     llm_provider: str | None = None
     llm_model: str | None = None
