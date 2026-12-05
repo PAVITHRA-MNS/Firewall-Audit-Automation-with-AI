@@ -16,7 +16,7 @@ import yaml
 from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from fwaudit.models.enums import Vendor
+from fwaudit.models.enums import Vendor as Vendor  # re-exported for client/target config use
 
 
 class LLMProvider(str, Enum):

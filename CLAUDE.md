@@ -71,7 +71,7 @@ firewall-audit/
 ## Phase status
 
 - [x] Phase 1 — Project scaffold, config, normalised schema
-- [ ] Phase 2 — Mock firewall servers and vendor API clients
+- [x] Phase 2 — Mock firewall servers and vendor API clients
 - [ ] Phase 3 — Normalisers and deterministic audit checks
 - [ ] Phase 4 — MCP servers
 - [ ] Phase 5 — LangGraph agent with stateful workflow

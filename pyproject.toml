@@ -55,7 +55,9 @@ src = ["src", "tests"]
 select = ["E", "F", "I", "UP", "B", "SIM", "C4"]
 # UP042: (str, Enum) is used deliberately throughout for pydantic v2 JSON-schema
 # compatibility; StrEnum's `str()` behaviour differs and is not a drop-in swap.
-ignore = ["UP042"]
+# B008: FastAPI's Body()/Header()/Query()/Depends() defaults are the documented,
+# idiomatic way to declare request parameters and are evaluated once per request.
+ignore = ["UP042", "B008"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["fwaudit"]

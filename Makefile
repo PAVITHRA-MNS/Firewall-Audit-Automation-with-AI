@@ -13,7 +13,7 @@ test:
 	pytest
 
 mock-up:
-	uvicorn mock_servers.main:app --reload --port 9000
+	python -m mock_servers.main
 
 run:
 	python -m fwaudit.cli
