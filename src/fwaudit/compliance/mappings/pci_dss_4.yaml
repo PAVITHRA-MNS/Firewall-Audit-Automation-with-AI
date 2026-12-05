@@ -1,0 +1,28 @@
+framework: "PCI-DSS 4.0"
+controls:
+  - control_id: PCI-DSS-1.2.1
+    title: NSC rulesets restrict connections between trusted and untrusted networks
+    check_ids: [ANY-ANY-ALLOW, OVERLY-PERMISSIVE-SRC, OVERLY-PERMISSIVE-DST, OVERLY-PERMISSIVE-SVC]
+  - control_id: PCI-DSS-1.2.5
+    title: Insecure services/protocols are secured or risk-mitigated
+    check_ids: [INSECURE-SERVICE, MISSING-SECURITY-PROFILES]
+  - control_id: PCI-DSS-1.2.7
+    title: NSC configurations are reviewed and kept current
+    check_ids:
+      [
+        DISABLED-RULE,
+        STALE-RULE,
+        DUPLICATE-RULE,
+        SHADOWED-RULE,
+        EXPIRED-SCHEDULE,
+        NEVER-EXPIRING-TEMP-SCHEDULE,
+      ]
+  - control_id: PCI-DSS-1.2.8
+    title: Ruleset configuration is secured and documented
+    check_ids: [MISSING-COMMENTS-NAMING, MISSING-CLEANUP-RULE]
+  - control_id: PCI-DSS-2.2.2
+    title: Vendor default accounts/credentials are changed or disabled
+    check_ids: [ADMIN-HARDENING]
+  - control_id: PCI-DSS-10.2.1
+    title: Audit logs capture all individual access and administrative actions
+    check_ids: [NO-LOGGING]

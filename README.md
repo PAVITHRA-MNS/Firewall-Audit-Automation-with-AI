@@ -9,9 +9,9 @@ hard constraints this project is built against.
 
 ## Status
 
-Phase 1 (project scaffold, configuration, normalised schema) and Phase 2 (mock
-firewall servers + read-only vendor API clients) are complete. See
-[CLAUDE.md](CLAUDE.md) for the phase checklist.
+Phases 1-3 are complete: project scaffold/config/schema, mock firewall servers +
+read-only vendor API clients, and normalisers + deterministic audit checks +
+compliance mappings. See [CLAUDE.md](CLAUDE.md) for the phase checklist.
 
 ## Quickstart
 
@@ -66,6 +66,38 @@ are async, read-only wrappers over each vendor's API:
 
 Both inherit retries (tenacity, transient 5xx only), TLS verification, and redacted
 structured logging from `fwaudit.clients.base.AsyncApiClientBase`.
+
+## Normalisers, checks, and compliance
+
+`fwaudit.normalizers` converts each vendor's raw API data into the shared schema
+(`fwaudit.models`): groups are flattened to concrete members, FortiGate's "all" and
+Check Point's "Any" both canonicalise to a single sentinel address/service name
+`"any"`, and FortiGate's admin/system-global settings become a vendor-neutral
+`FirewallHardening`. `fwaudit.collectors` orchestrates "call every client method, then
+normalise" for each vendor.
+
+`fwaudit.checks` is a registry of 16 pure, deterministic `Firewall -> list[Finding]`
+functions (`ANY-ANY-ALLOW`, `OVERLY-PERMISSIVE-SRC/DST/SVC`, `SHADOWED-RULE`,
+`DUPLICATE-RULE`, `DISABLED-RULE`, `NO-LOGGING`, `MISSING-SECURITY-PROFILES`,
+`INSECURE-SERVICE`, `MISSING-CLEANUP-RULE`, `STALE-RULE`, `EXPIRED-SCHEDULE`,
+`NEVER-EXPIRING-TEMP-SCHEDULE`, `MISSING-COMMENTS-NAMING`, `ADMIN-HARDENING`).
+Address/service containment for shadowing and duplicate detection is computed on
+actual IP networks, not object names, so e.g. a host object is correctly recognised
+as contained in a subnet object with an unrelated name. Checks run at 100%/97.2%
+recall against the `fortigate_a`/`checkpoint_a` planted-issue ground truth (the
+Check Point mock has no hit-count data, so `STALE-RULE` is intentionally
+FortiGate-only) and produce zero findings on the dedicated `fortigate_clean` fixture.
+
+`fwaudit.compliance` maps check ids to CIS Firewall / PCI-DSS 4.0 / NIST 800-53
+controls (YAML in `compliance/mappings/`) and computes pass/fail/not-assessed per
+control from a set of findings.
+
+Try it without any firewall or LLM:
+
+```bash
+python -m fwaudit.cli audit-offline --fixture fortigate_a --framework "CIS Firewall"
+python -m fwaudit.cli audit-offline --fixture fortigate_clean   # zero findings, all pass
+```
 
 ## Configuration reference
 

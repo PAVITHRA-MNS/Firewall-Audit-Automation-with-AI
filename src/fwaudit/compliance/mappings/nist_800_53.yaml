@@ -1,0 +1,32 @@
+framework: "NIST 800-53"
+controls:
+  - control_id: SC-7
+    title: Boundary Protection
+    check_ids:
+      [
+        ANY-ANY-ALLOW,
+        OVERLY-PERMISSIVE-SRC,
+        OVERLY-PERMISSIVE-DST,
+        OVERLY-PERMISSIVE-SVC,
+        INSECURE-SERVICE,
+        MISSING-SECURITY-PROFILES,
+      ]
+  - control_id: AC-4
+    title: Information Flow Enforcement
+    check_ids: [SHADOWED-RULE, DUPLICATE-RULE, MISSING-CLEANUP-RULE]
+  - control_id: AU-2
+    title: Audit Events (logging)
+    check_ids: [NO-LOGGING]
+  - control_id: CM-6
+    title: Configuration Settings
+    check_ids:
+      [
+        DISABLED-RULE,
+        STALE-RULE,
+        EXPIRED-SCHEDULE,
+        NEVER-EXPIRING-TEMP-SCHEDULE,
+        MISSING-COMMENTS-NAMING,
+      ]
+  - control_id: IA-5
+    title: Authenticator Management
+    check_ids: [ADMIN-HARDENING]

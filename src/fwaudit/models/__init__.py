@@ -12,6 +12,7 @@ from fwaudit.models.enums import (
 )
 from fwaudit.models.finding import Finding
 from fwaudit.models.firewall import Firewall
+from fwaudit.models.hardening import FirewallHardening
 from fwaudit.models.network import (
     AddressObject,
     Interface,
@@ -31,6 +32,7 @@ __all__ = [
     "ComplianceStatus",
     "Finding",
     "Firewall",
+    "FirewallHardening",
     "Interface",
     "LoggingLevel",
     "NatInfo",

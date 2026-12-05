@@ -15,8 +15,10 @@ from mock_servers.fixtures.scenarios import (
     ADDRESSES,
     GROUPS,
     SCENARIOS,
+    SCHEDULES,
     SERVICE_GROUPS,
     SERVICES,
+    Scenario,
     scenario_defaults,
 )
 
@@ -66,6 +68,26 @@ def _service_obj(name: str, spec: dict[str, Any]) -> dict[str, Any]:
     return {"uid": _uid(name), "name": name, "type": kind, "port": _port_str(spec["ports"])}
 
 
+def _time_obj(name: str, spec: dict[str, Any]) -> dict[str, Any]:
+    if spec["type"] == "once":
+        return {
+            "uid": _uid(name),
+            "name": name,
+            "type": "time",
+            "start-now": False,
+            "end-now": False,
+            "start": spec["start"],
+            "end": spec["end"],
+        }
+    return {
+        "uid": _uid(name),
+        "name": name,
+        "type": "time",
+        "recurrence": {"pattern": "Weekly", "weekdays": [d.capitalize() for d in spec["days"]]},
+        "hours-ranges": [{"from": spec["time_start"], "to": spec["time_end"]}],
+    }
+
+
 def _service_group_obj(name: str, members: list[str]) -> dict[str, Any]:
     return {
         "uid": _uid(name),
@@ -75,8 +97,8 @@ def _service_group_obj(name: str, members: list[str]) -> dict[str, Any]:
     }
 
 
-def _rule(position: int, scenario: dict[str, Any]) -> dict[str, Any]:
-    s = scenario_defaults(scenario)  # type: ignore[arg-type]
+def _rule(position: int, scenario: Scenario) -> dict[str, Any]:
+    s = scenario_defaults(scenario)
     time_name = s["schedule"] or "any"
     return {
         "type": "access-rule",
@@ -123,9 +145,9 @@ def build_dataset() -> dict[str, Any]:
     objects_by_uid: dict[str, Any] = {any_obj["uid"]: any_obj}
     for obj in [*hosts, *networks, *groups, *services_tcp, *services_udp, *service_groups]:
         objects_by_uid[obj["uid"]] = obj
-    for schedule_name in {"expired-promo", "temp-vendor-access", "weekend-maintenance"}:
-        uid = _uid(schedule_name)
-        objects_by_uid[uid] = {"uid": uid, "name": schedule_name, "type": "time"}
+    for schedule_name, schedule_spec in SCHEDULES.items():
+        time_obj = _time_obj(schedule_name, schedule_spec)
+        objects_by_uid[time_obj["uid"]] = time_obj
 
     return {
         "packages": [{"uid": _uid("Standard"), "name": "Standard"}],

@@ -7,6 +7,7 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 from fwaudit.models.enums import Vendor
+from fwaudit.models.hardening import FirewallHardening
 from fwaudit.models.network import AddressObject, Interface, Schedule, ServiceObject, Zone
 from fwaudit.models.rule import Rule
 
@@ -28,3 +29,4 @@ class Firewall(BaseModel):
     services: list[ServiceObject] = Field(default_factory=list)
     schedules: list[Schedule] = Field(default_factory=list)
     rules: list[Rule] = Field(default_factory=list)
+    hardening: FirewallHardening | None = None

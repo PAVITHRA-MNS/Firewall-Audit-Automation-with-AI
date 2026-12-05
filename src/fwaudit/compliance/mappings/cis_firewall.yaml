@@ -1,0 +1,35 @@
+framework: "CIS Firewall"
+controls:
+  - control_id: CIS-FW-1.1
+    title: Management access is restricted and hardened
+    check_ids: [ADMIN-HARDENING]
+  - control_id: CIS-FW-2.1
+    title: No any-any-allow rules exist
+    check_ids: [ANY-ANY-ALLOW]
+  - control_id: CIS-FW-2.2
+    title: Overly permissive rules are minimized
+    check_ids: [OVERLY-PERMISSIVE-SRC, OVERLY-PERMISSIVE-DST, OVERLY-PERMISSIVE-SVC]
+  - control_id: CIS-FW-2.3
+    title: Rules are not shadowed or duplicated
+    check_ids: [SHADOWED-RULE, DUPLICATE-RULE]
+  - control_id: CIS-FW-2.4
+    title: Unused, disabled, and stale rules are removed
+    check_ids: [DISABLED-RULE, STALE-RULE]
+  - control_id: CIS-FW-3.1
+    title: Logging is enabled for all rules
+    check_ids: [NO-LOGGING]
+  - control_id: CIS-FW-3.2
+    title: Security profiles are applied to permitted traffic
+    check_ids: [MISSING-SECURITY-PROFILES]
+  - control_id: CIS-FW-4.1
+    title: Insecure services are not permitted
+    check_ids: [INSECURE-SERVICE]
+  - control_id: CIS-FW-4.2
+    title: An explicit, logged deny-all cleanup rule exists
+    check_ids: [MISSING-CLEANUP-RULE]
+  - control_id: CIS-FW-5.1
+    title: Time-bound rules are properly scoped and expired rules removed
+    check_ids: [EXPIRED-SCHEDULE, NEVER-EXPIRING-TEMP-SCHEDULE]
+  - control_id: CIS-FW-6.1
+    title: Rules are named and documented
+    check_ids: [MISSING-COMMENTS-NAMING]
